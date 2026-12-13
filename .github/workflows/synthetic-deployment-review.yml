@@ -1,0 +1,43 @@
+name: Synthetic deployment review
+run-name: Synthetic deployment review
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      digest: ${{ steps.fixture.outputs.digest }}
+      run_id: ${{ steps.fixture.outputs.run_id }}
+      attempt: ${{ steps.fixture.outputs.attempt }}
+    steps:
+      - name: Build receipt from a fixed test fixture
+        id: fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'DEMO-FIXTURE: synthetic receipt version 1' > fixture.txt
+          digest=$(sha256sum fixture.txt | cut -d ' ' -f 1)
+          printf 'digest=%s\nrun_id=%s\nattempt=%s\n' "$digest" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          printf '### Synthetic fixture receipt\n\nRun: `%s`, attempt: `%s`\n\nSHA-256: `%s`\n\nThis test has no credentials or deployment target. The waiting job only verifies the receipt.\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest" >> "$GITHUB_STEP_SUMMARY"
+  verify:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    environment: synthetic-review
+    steps:
+      - name: Recheck receipt bound to this run
+        shell: bash
+        env:
+          APPROVABLE_DIGEST: ${{ needs.preflight.outputs.digest }}
+          APPROVABLE_RUN: ${{ needs.preflight.outputs.run_id }}
+          APPROVABLE_ATTEMPT: ${{ needs.preflight.outputs.attempt }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'DEMO-FIXTURE: synthetic receipt version 1' > fixture.txt
+          digest=$(sha256sum fixture.txt | cut -d ' ' -f 1)
+          test "$APPROVABLE_RUN" = "$GITHUB_RUN_ID"
+          test "$APPROVABLE_ATTEMPT" = "$GITHUB_RUN_ATTEMPT"
+          test "$APPROVABLE_DIGEST" = "$digest"
+          printf 'Synthetic receipt rechecked for this run and attempt. No deployment performed.\n' >> "$GITHUB_STEP_SUMMARY"
